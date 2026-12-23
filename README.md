@@ -3,9 +3,10 @@
 A container workflow exercise covering:
 
 1. Build and test a Docker image locally, including installing application dependencies. **(Completed)**
-2. Create an Amazon ECR repository with Terraform and push the image.
-3. Create an Amazon EKS cluster with Terraform.
-4. Deploy the image to EKS with Kubernetes manifests and verify the application.
+2. Configure AWS CLI access and select the local AWS profile. **(In progress)**
+3. Create an Amazon ECR repository with Terraform and push the image.
+4. Create an Amazon EKS cluster with Terraform.
+5. Deploy the image to EKS with Kubernetes manifests and verify the application.
 
 The application is intentionally small so the exercise can focus on the container and deployment workflow.
 
@@ -17,6 +18,7 @@ kube_docker_lab/
 │   ├── Dockerfile         # Image build instructions
 │   ├── requirements.txt   # Pinned application dependency
 │   └── server.py          # Flask HTTP application
+├── setup.rc               # Selects the AWS CLI profile for the current shell
 └── README.md
 ```
 
@@ -164,6 +166,70 @@ The image can remain available for the ECR stage. To remove it later:
 ```bat
 docker image rm container-lab:local
 ```
+
+## Stage 2: Configure the local AWS CLI profile
+
+### Create an IAM access key
+
+The exercise uses an **IAM user**, not IAM Identity Center and not the AWS account root user. Console access and CLI access are configured separately: an IAM username and password are used to sign in to the console, while the AWS CLI uses an access key.
+
+1. Sign in to the AWS console as the IAM user.
+2. Open **IAM** and select **Users**.
+3. Select the IAM user and open its **Security credentials** tab.
+4. Under **Access keys**, create an access key for CLI use.
+5. Save the secret access key when it is displayed. It cannot be retrieved later.
+
+Never commit the access key ID or secret access key to the repository, place them in the Dockerfile or application, or share them in chat. Keep the credentials in the standard AWS CLI configuration outside the project. An access key is a long-term credential; deactivate and delete it when it is no longer needed, and rotate it immediately if it is exposed.
+
+The IAM user also needs permission to use ECR. Creating the repository requires Terraform to manage the ECR repository. Authenticating and pushing the image requires permission to obtain an ECR authorization token and upload image layers. A least-privilege policy should scope repository permissions to `container-lab` where supported and allow `ecr:GetAuthorizationToken` on `*`. The later EKS stage will require additional permissions.
+
+### Create the local AWS CLI profile
+
+The local AWS CLI profile used in this exercise is named `kube-docker-lab`:
+
+```bash
+aws configure --profile kube-docker-lab
+```
+
+Enter the IAM user's access key ID and secret access key when prompted. Choose an AWS region and use that region consistently when creating and accessing the ECR repository. The output format can be `json`.
+
+By default, the AWS CLI reads credentials from `~/.aws/credentials` and other profile settings from `~/.aws/config`. On Windows, `~` refers to the user's home directory, such as `C:\Users\<username>`. These are user-level files outside the repository.
+
+List the locally configured profile names with:
+
+```bash
+aws configure list-profiles
+```
+
+This lists profile names without displaying their secret credentials.
+
+### Select the profile in each terminal session
+
+The repository provides `setup.rc`:
+
+```bash
+export AWS_PROFILE="kube-docker-lab"
+```
+
+The environment variable applies only to the current shell and processes started from it. A newly opened terminal does not inherit it, so source this file again before running AWS CLI or Terraform commands.
+
+Because `setup.rc` uses shell `export` syntax, run it from the repository root in **Git Bash or WSL**:
+
+```bash
+source setup.rc
+```
+
+Confirm which profile and identity the shell will use:
+
+```bash
+printf '%s\n' "$AWS_PROFILE"
+aws configure list
+aws sts get-caller-identity
+```
+
+The profile should be `kube-docker-lab`, and the caller identity should show the expected AWS account and IAM user ARN. The CLI should not be using the root user.
+
+`setup.rc` selects a profile; it does not log in or create credentials. It is also not a command to execute as a standalone program. Running `source setup.rc` updates the current shell, whereas executing it as a separate process would lose the environment change when that process exits.
 
 ## Next stage
 
